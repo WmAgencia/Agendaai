@@ -1,0 +1,17 @@
+name: Production checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --check server.mjs && node --check backup.mjs && node --check gateway-bridge.mjs
+      - run: node --test tests/production.test.mjs
