@@ -1,4 +1,4 @@
-# Agenda AI
+# Agenda Psi
 
 Protótipo interativo de gestão para profissionais de secretariado remoto, com múltiplos clientes e uma agenda independente por profissional.
 
@@ -37,7 +37,7 @@ O gestor tem apenas Visão geral e Clientes. Ao abrir um profissional, são exib
 
 ## Railway e API
 
-Projeto independente Agenda AI, no mesmo workspace Railway da Guinda Silva. O Dockerfile inicia `node server.mjs` em `PORT` (8080 por padrão). A API possui `GET /health`, `GET /api/status` e adaptador opcional para consultar sessão, iniciar sessão e solicitar QR de WA-AKG com prefixo exclusivo `agenda-ai-`.
+Projeto independente Agenda Psi, no mesmo workspace Railway da Guinda Silva. O Dockerfile inicia `node server.mjs` em `PORT` (8080 por padrão). A API possui `GET /health`, `GET /api/status` e adaptador opcional para consultar sessão, iniciar sessão e solicitar QR de WA-AKG com prefixo exclusivo `agenda-ai-`.
 
 O adaptador fica bloqueado até configurar `WAKG_BASE_URL`, `WAKG_API_KEY` e `ADMIN_PASSWORD` nas variáveis privadas do serviço. A senha habilita autenticação HTTP Basic no servidor (usuário admin). Não há credenciais no repositório; a interface continua simulada e não consome ainda as rotas WA-AKG. O projeto Railway foi criado, mas o deploy foi recusado por limite de provisionamento do plano gratuito; não existe serviço publicado.
 
@@ -63,3 +63,12 @@ A lógica JavaScript foi exercitada com DOM simulado: renderização do dashboar
 - Financeiro: regra de dia útil exclui sábados, domingos e feriados nacionais fixos. Configure feriados móveis, estaduais e municipais na lista de clientes > Configurações > Feriados. Cobranças já emitidas não mudam.
 - Limite atual: 5.000 registros por coleção no documento de estado. A guia Operação sinaliza 80% de ocupação. Migração para armazenamento relacional por cliente, com índices/paginação, necessita validação de integridade e concorrência em ambiente isolado.
 - Antes de usar dados reais: testar login em Vercel, conexão por QR, lembretes, escolha de modalidade, reagendamento, cobrança, comprovantes, suporte, recuperação de acesso e restauração de backup. Confirmar política de privacidade/guarda e autorização de contato. Não usar informações de pacientes para testes.
+
+## Perfis de acesso
+- Master (login admin): gerencia gestores, cria contas, ativa/desativa acessos e acompanha a operação.
+- Gestor: cria as próprias workspaces de profissionais e pacientes, com isolamento de acesso por vínculo de propriedade. Não acessa a administração global.
+- Psicólogo: mantém acesso à própria workspace.
+- Paciente: conta individual criada no cadastro do paciente, com consulta da própria agenda. Não acessa cadastros de outros pacientes ou dados clínicos/financeiros do profissional.
+- Configurações na sidebar: troca de senha com confirmação dupla e código do autenticador se TOTP estiver habilitado. A senha antiga não é pedida na troca de senha.
+- Endereço: https://agendapsi-consecom.vercel.app. Os identificadores de sessões WA-AKG e domínio original do backend foram preservados.
+- Sem planos ou cobrança de assinatura nesta etapa.
