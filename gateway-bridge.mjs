@@ -22,6 +22,7 @@ function allowed(parts,method,body){const [api,kind,session,extra,action]=parts;
  if(kind==='sessions')return (method==='GET'&&((parts.length===3)||parts.length===4&&extra==='qr'))||(method==='POST'&&parts.length===4&&['start','logout'].includes(extra));
  if(kind==='webhooks'&&parts.length===3){if(method==='GET')return true;if(method!=='POST')return false;try{const x=JSON.parse(body);return x.url==='https://agenda-ai-production-8b89f5a3.up.railway.app/api/webhooks/wa-akg'&&Array.isArray(x.events)&&x.events.every(e=>['message.received','connection.update'].includes(e))&&typeof x.secret==='string'&&x.secret.length>=32}catch{return false}}
  if(kind==='contacts'&&method==='GET')return parts.length===3;
+ if(kind==='chat'&&method==='POST'&&parts.length===4&&extra==='check'){try{const b=JSON.parse(body);return Array.isArray(b.numbers)&&b.numbers.length===1&&/^55[1-9]\d{9,10}$/.test(b.numbers[0])}catch{return false}}
  if(kind==='chat'&&method==='GET')return parts.length===3||parts.length===4&&(jid.test(extra)||/^\d{5,24}@lid$/.test(extra)||/^\d{10,15}@c\.us$/.test(extra));
  if(kind==='messages'&&method==='POST'&&parts.length===5&&jid.test(extra))return ['send','interactive','media'].includes(action);
  return false;
