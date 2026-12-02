@@ -9,7 +9,57 @@ const pool=env.DATABASE_URL?new Pool({connectionString:env.DATABASE_URL,max:4,co
 const empty=()=>({clients:[],patients:[],sessions:[],log:[],history:[]});
 const configured=Boolean(env.WAKG_BASE_URL&&env.WAKG_API_KEY);
 const json=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data))};
-let init;async function initDB(){if(!pool)throw Error('Banco não configurado');if(!init)init=(async()=>{await pool.query("CREATE TABLE IF NOT EXISTS agenda_workspace (id text PRIMARY KEY, state jsonb NOT NULL, revision bigint NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now())");await pool.query("CREATE TABLE IF NOT EXISTS agenda_auth_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)");await pool.query("INSERT INTO agenda_workspace(id,state) VALUES ('main',$1::jsonb) ON CONFLICT DO NOTHING",[JSON.stringify(empty())]);})().catch(e=>{init=null;throw e});await init}
+
+function presentationRecords(now=new Date()){
+ const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(now).map(x=>[x.type,x.value]));
+ const base=parts.year+'-'+parts.month+'-'+parts.day;
+ const day=n=>{const d=new Date(base+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+ const specs=[
+ ['Dra. Helena Martins','Psicologia clínica',150,['Mariana Azevedo','Lucas Ribeiro','Beatriz Nogueira','Rafael Monteiro','Camila Duarte','Pedro Almeida','Isabela Mendes','Gabriel Costa']],
+ ['Dr. Rafael Almeida','Psicologia cognitivo-comportamental',180,['Amanda Vieira','Bruno Carvalho','Letícia Ramos','Thiago Moreira','Fernanda Dias','Henrique Lopes','Juliana Cardoso','Matheus Rocha']],
+ ['Dra. Marina Costa','Psicologia infantil',160,['Sofia Barbosa','Miguel Ferreira','Laura Campos','Arthur Lima','Alice Gomes','Heitor Teixeira','Clara Freitas','Davi Martins']],
+ ['Dra. Lívia Andrade','Psicologia e bem-estar',200,['Patrícia Melo','Felipe Santos','Carolina Pires','Gustavo Neves','Renata Castro','Daniel Torres','Vanessa Rezende','Eduardo Pinto']]
+ ];
+ const v=empty();
+ specs.forEach(([name,specialty,price,names],j)=>{
+  const cid='apresentacao-20261202-c'+(j+1);
+  const hours=['09:00','10:00','11:00','14:00','15:00','16:00','18:00'];
+  v.clients.push({id:cid,name,specialty:specialty+' · Demonstração',hours:hours.join(','),days:[1,2,3,4,5],duration:50,auto:false,connected:false,fictional:true});
+  names.forEach((name,i)=>v.patients.push({id:cid+'-p'+(i+1),client:cid,name,phone:'',whatsappConsent:false,price,fictional:true}));
+  for(let offset=-4;offset<=8;offset++){
+   const date=day(offset),weekday=new Date(date+'T12:00:00Z').getUTCDay();if(![1,2,3,4,5].includes(weekday))continue;
+   const count=offset===0?4:2+((offset+4+j)%3);
+   const slots=offset===0?[0,2,4,6]:[0,2,4,6].slice(0,count);
+   slots.forEach((slot,i)=>{
+    const idx=(offset+4+i+j)%names.length;
+    const status=offset<0?(i===count-1&&j%2===1?'expired':'confirmed'):offset===0?['confirmed','confirmed','pending','change'][i]:['confirmed','pending','pending','confirmed'][(i+j+offset)%4];
+    const modality=status==='confirmed'?(i%2===0?'online':'presencial'):status==='change'?'presencial':null;
+    v.sessions.push({id:cid+'-s'+(offset+4)+'-'+i,client:cid,patient:cid+'-p'+(idx+1),date,time:hours[slot],status,paid:offset<0&&status==='confirmed'&&((i+j)%4!==0),reminded:status==='confirmed'||status==='change',version:1,modality,modalityVersion:modality?1:null,fictional:true});
+   });
+  }
+ });
+ return v;
+}
+async function seedPresentationOnce(){
+ const conn=await pool.connect();try{
+  await conn.query('BEGIN');
+  await conn.query("CREATE TABLE IF NOT EXISTS agenda_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())");
+  const current=await conn.query("SELECT state FROM agenda_workspace WHERE id='main' FOR UPDATE");
+  const key='presentation-2026-12-02-v1';
+  const done=await conn.query('SELECT 1 FROM agenda_migrations WHERE name=$1',[key]);
+  if(!done.rowCount){
+   const data=current.rows[0].state,seed=presentationRecords();
+   for(const k of ['clients','patients','sessions']){const ids=new Set(data[k].map(x=>x.id));data[k].push(...seed[k].filter(x=>!ids.has(x.id)))}
+   if(!validState(data))throw Error('Registros de apresentação inválidos');
+   await conn.query("UPDATE agenda_workspace SET state=$1::jsonb, revision=revision+1, updated_at=now() WHERE id='main'",[JSON.stringify(data)]);
+   await conn.query('INSERT INTO agenda_migrations(name) VALUES($1)',[key]);
+   await conn.query('COMMIT');
+   console.log('Agenda AI presentation records added: '+seed.clients.length+' clients, '+seed.patients.length+' patients, '+seed.sessions.length+' appointments');
+  }else await conn.query('COMMIT');
+ }catch(e){await conn.query('ROLLBACK');throw e}finally{conn.release()}
+}
+
+let init;async function initDB(){if(!pool)throw Error('Banco não configurado');if(!init)init=(async()=>{await pool.query("CREATE TABLE IF NOT EXISTS agenda_workspace (id text PRIMARY KEY, state jsonb NOT NULL, revision bigint NOT NULL DEFAULT 0, updated_at timestamptz NOT NULL DEFAULT now())");await pool.query("CREATE TABLE IF NOT EXISTS agenda_auth_sessions (token_hash text PRIMARY KEY, expires_at timestamptz NOT NULL)");await pool.query("INSERT INTO agenda_workspace(id,state) VALUES ('main',$1::jsonb) ON CONFLICT DO NOTHING",[JSON.stringify(empty())]);await seedPresentationOnce();})().catch(e=>{init=null;throw e});await init}
 async function state(){await initDB();const r=await pool.query("SELECT state,revision FROM agenda_workspace WHERE id='main'");return {state:r.rows[0].state,revision:Number(r.rows[0].revision)}}
 async function readJSON(req){if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))throw Error('Content-Type inválido');let bytes=0;const chunks=[];for await(const chunk of req){bytes+=chunk.length;if(bytes>1024000)throw Error('Limite de dados excedido');chunks.push(chunk)}return JSON.parse(Buffer.concat(chunks).toString('utf8'))}
 const id=x=>typeof x==='string'&&/^[a-zA-Z0-9-]{1,80}$/.test(x),str=(x,n=200)=>typeof x==='string'&&x.length<=n,clock=x=>typeof x==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(x),date=x=>typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!isNaN(Date.parse(x+'T12:00:00-03:00'))&&new Date(x+'T12:00:00Z').toISOString().slice(0,10)===x;
