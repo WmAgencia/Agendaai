@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 const base='https://wa-akg-production-f9f0.up.railway.app',env=process.env;
-const sid=/^agenda-ai-[A-Za-z0-9-]{1,64}$/, jid=/^\d{10,15}@s\.whatsapp\.net$/;
+const sid=/^agenda-ai-[A-Za-z0-9-]{1,64}$/, jid=/^[1-9]\d{7,14}@s\.whatsapp\.net$/;
 let cached='',pending=null;
 function equal(a,b){const x=Buffer.from(String(a||'')),y=Buffer.from(String(b||''));return y.length>=32&&x.length===y.length&&timingSafeEqual(x,y)}
 async function login(){
@@ -22,8 +22,8 @@ function allowed(parts,method,body){const [api,kind,session,extra,action]=parts;
  if(kind==='sessions')return (method==='GET'&&((parts.length===3)||parts.length===4&&extra==='qr'))||(method==='POST'&&parts.length===4&&['start','logout'].includes(extra));
  if(kind==='webhooks'&&parts.length===3){if(method==='GET')return true;if(method!=='POST')return false;try{const x=JSON.parse(body);return x.url==='https://agenda-ai-production-8b89f5a3.up.railway.app/api/webhooks/wa-akg'&&Array.isArray(x.events)&&x.events.every(e=>['message.received','connection.update'].includes(e))&&typeof x.secret==='string'&&x.secret.length>=32}catch{return false}}
  if(kind==='contacts'&&method==='GET')return parts.length===3;
- if(kind==='chat'&&method==='POST'&&parts.length===4&&extra==='check'){try{const b=JSON.parse(body);return Array.isArray(b.numbers)&&b.numbers.length===1&&/^55[1-9]\d{9,10}$/.test(b.numbers[0])}catch{return false}}
- if(kind==='chat'&&method==='GET')return parts.length===3||parts.length===4&&(jid.test(extra)||/^\d{5,24}@lid$/.test(extra)||/^\d{10,15}@c\.us$/.test(extra));
+ if(kind==='chat'&&method==='POST'&&parts.length===4&&extra==='check'){try{const b=JSON.parse(body);return Array.isArray(b.numbers)&&b.numbers.length===1&&/^[1-9]\d{7,14}$/.test(b.numbers[0])}catch{return false}}
+ if(kind==='chat'&&method==='GET')return parts.length===3||parts.length===4&&(jid.test(extra)||/^\d{5,24}@lid$/.test(extra)||/^[1-9]\d{7,14}@c\.us$/.test(extra));
  if(kind==='messages'&&method==='POST'&&parts.length===5&&jid.test(extra))return ['send','interactive','media'].includes(action);
  return false;
 }
@@ -33,7 +33,7 @@ const server=http.createServer(async(req,res)=>{try{
  if(!equal(req.headers['x-api-key'],env.BRIDGE_TOKEN))return json(res,401,{error:'Unauthorized'});
  if(u.hash)return json(res,400,{error:'Invalid path'});const parts=u.pathname.split('/').slice(1).map(decodeURIComponent);if(parts.some(x=>x.includes('/')||x.includes('\\')||x==='.'||x==='..'))return json(res,400,{error:'Invalid path'});
  const method=req.method,body=method==='POST'?await read(req):null;if(!allowed(parts,method,body))return json(res,403,{error:'Scope denied'});
- let query='';if(parts[1]==='contacts'){const q=u.searchParams.get('search');if(!q||!/^55[1-9]\d{9,10}$/.test(q)||[...u.searchParams.keys()].some(k=>!['search','limit'].includes(k)))return json(res,400,{error:'Invalid contact lookup'});query='?search='+encodeURIComponent(q)+'&limit=all'}else if(u.search)return json(res,400,{error:'Invalid path'});const path='/'+parts.map(encodeURIComponent).join('/')+query,r=await forward(path,method,body,req.headers['content-type']);
+ let query='';if(parts[1]==='contacts'){const q=u.searchParams.get('search');if(!q||!/^[1-9]\d{7,14}$/.test(q)||[...u.searchParams.keys()].some(k=>!['search','limit'].includes(k)))return json(res,400,{error:'Invalid contact lookup'});query='?search='+encodeURIComponent(q)+'&limit=all'}else if(u.search)return json(res,400,{error:'Invalid path'});const path='/'+parts.map(encodeURIComponent).join('/')+query,r=await forward(path,method,body,req.headers['content-type']);
  if(parts[1]==='media'&&r.ok){const type=(r.headers.get('content-type')||'').split(';')[0];if(!['image/png','image/jpeg','image/webp'].includes(type))return json(res,502,{error:'Invalid media'});let n=0,buf=[];for await(const x of r.body){n+=x.length;if(n>675000)return json(res,413,{error:'Media too large'});buf.push(x)}res.writeHead(200,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});return res.end(Buffer.concat(buf))}
  const data=await r.json().catch(()=>null);if(!data||!r.ok)return json(res,r.status===404?404:r.status===401?502:r.status>=400&&r.status<500?r.status:502,{status:false,error:'Gateway request failed'});
  if(parts[1]==='contacts'){const phone=u.searchParams.get('search'),valid=x=>x===phone+'@s.whatsapp.net'||x===phone+'@c.us';return json(res,200,{status:true,data:(Array.isArray(data.data)?data.data:[]).filter(x=>[x.jid,x.remoteJidAlt].some(valid)).map(x=>({jid:x.jid,lid:x.lid,remoteJidAlt:x.remoteJidAlt}))})}
