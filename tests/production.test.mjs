@@ -11,3 +11,17 @@ test('encrypted backup readback, authentication and wrong key rejection',()=>{co
 test('national holidays and local due dates',()=>{const line=k=>section(server,k,'\n');const {monthDue}=new Function(line('function nationalHoliday(')+line('function monthDue(')+';return {monthDue}')();assert.equal(monthDue('2027-01',{day:5,dueRule:'weekday'}),'2027-01-08');assert.equal(monthDue('2026-12',{day:5,dueRule:'weekday',holidays:['2026-12-01']}),'2026-12-08');assert.equal(monthDue('2026-12',{day:5,dueRule:'calendar'}),'2026-12-05')});
 test('cleanup preserves unrelated workspace records',()=>{const f=new Function(section(server,'const demoClientIds=','async function removePresentationOnce')+';return {removePresentation,demoClientIds}')();const demo=f.demoClientIds[0],v={clients:[{id:demo,fictional:true},{id:'real'}],patients:[{id:'p1',client:demo},{id:'p2',client:'real'}],sessions:[{id:'s1',client:demo},{id:'s2',client:'real'}],log:[{client:demo},{client:'real'}],history:[{session:'s1'},{session:'s2'}]};const result=f.removePresentation(v);assert.equal(result.counts.clients,1);assert.equal(result.state.clients[0].id,'real');assert.equal(result.state.patients[0].id,'p2');assert.equal(result.state.history[0].session,'s2');assert.equal(f.removePresentation(result.state).counts.clients,0)});
 test('all inline browser scripts parse',()=>{for(const file of ['index.html','login.html']){const s=readFileSync(new URL('../'+file,import.meta.url),'utf8');for(const [,code] of s.matchAll(/<script>([\s\S]*?)<\/script>/g))assert.doesNotThrow(()=>new Function(code))}});
+
+test('international WhatsApp numbers are preserved without Brazilian prefix ambiguity',()=>{
+  const functions=section(server,'function validInternationalPhone(','function sessionInfo(');
+  const {normalizePhone,normalizePhoneInput,validInternationalPhone}=new Function(functions+';return {normalizePhone,normalizePhoneInput,validInternationalPhone}')();
+  const browser=readFileSync(new URL('../index.html',import.meta.url),'utf8');
+  const validWizardPhone=new Function(section(browser,'function validWizardPhone(','function wizardContactValid(')+';return validWizardPhone')();
+  for(const [raw,canonical] of [['+55 (15) 99999-9999','5515999999999'],['+1 202 555 0100','12025550100'],['+351 912 345 678','351912345678'],['+65 8123 4567','6581234567'],['+44 20 7946 0958','442079460958']]){
+    assert.equal(normalizePhone(raw),canonical);assert.equal(normalizePhone(canonical),canonical);assert.ok(validInternationalPhone(canonical));assert.ok(validWizardPhone(raw));
+  }
+  assert.equal(normalizePhoneInput('(15) 99999-9999'),'5515999999999');
+  assert.equal(normalizePhone('+55 15'),null);
+  for(const invalid of ['+0123456789','+1234567','+1234567890123456','+1 abc 123456789','+55 15 123']){assert.equal(normalizePhone(invalid),null);assert.equal(validWizardPhone(invalid),false)}
+  assert.equal(validWizardPhone('12025550100'),false);
+});
