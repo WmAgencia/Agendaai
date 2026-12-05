@@ -25,3 +25,14 @@ test('international WhatsApp numbers are preserved without Brazilian prefix ambi
   for(const invalid of ['+0123456789','+1234567','+1234567890123456','+1 abc 123456789','+55 15 123']){assert.equal(normalizePhone(invalid),null);assert.equal(validWizardPhone(invalid),false)}
   assert.equal(validWizardPhone('12025550100'),false);
 });
+
+test('manual WhatsApp rescheduling validates options and confirms only chosen slot',()=>{
+ const code=section(server,'function validManualOffer(','async function sendManualOffer(');
+ const allowed=new Set(['2027-01-05 10:00','2027-01-05 11:00']);
+ const {validManualOffer,applyManualOfferChoice}=new Function('availableSlot','randomBytes',code+';return {validManualOffer,applyManualOfferChoice}')((data,c,s,date,time)=>allowed.has(date+' '+time),randomBytes);
+ const data={history:[],log:[]},c={id:'c'},s={id:'s',date:'2027-01-05',time:'09:00',version:1,modality:'online',status:'pending'};
+ const a={date:'2027-01-05',time:'10:00'},b={date:'2027-01-05',time:'11:00'};
+ assert.ok(validManualOffer(data,c,s,[a,b]));assert.equal(validManualOffer(data,c,s,[a,a]),false);assert.equal(validManualOffer(data,c,s,[a,b,a,b]),false);
+ assert.equal(applyManualOfferChoice(data,c,s,{date:'2027-01-05',time:'12:00'}),false);assert.equal(s.time,'09:00');
+ assert.ok(applyManualOfferChoice(data,c,s,b));assert.equal(s.time,'11:00');assert.equal(s.status,'confirmed');assert.equal(s.version,2);assert.equal(s.modalityVersion,2);assert.equal(s.reminded,true);assert.equal(data.history.length,1);
+});
